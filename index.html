@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>單字勇者大冒險｜國中英語 RPG 闖關挑戰</title>
 <!-- Firebase Compat SDK (v10) -->
-<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" onerror="window._fbLoadErr=1"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js" onerror="window._fbLoadErr=1"></script>
 <style>
   :root {
     --bg-top: #0f172a;
@@ -1198,6 +1198,9 @@
         <span>｜</span>
         <span id="headerUserScore">0 分</span>
       </div>
+      <button id="headerProfileBtn" class="btn btn-outline btn-sm" style="display:none;" onclick="openProfileModal()">
+        <svg class="ui-ico"><use href="#ico-edit"/></svg> 個人資料
+      </button>
       <button id="headerNotebookBtn" class="btn btn-outline btn-sm" style="display:none;" onclick="openWrongNotebook()">
         <svg class="ui-ico"><use href="#ico-book"/></svg> 錯題本 <span id="headerNotebookCount" class="badge-count">0</span>
       </button>
@@ -1466,6 +1469,36 @@
       </div>
     </div>
     <div id="notebookListBody"></div>
+  </div>
+</div>
+
+<!-- Modal: User Profile & Nickname Editor -->
+<div id="modalProfile" class="modal-backdrop">
+  <div class="modal-box modal-sm" style="max-width:460px;">
+    <div class="modal-header">
+      <h3 style="display:inline-flex; align-items:center; gap:6px;">
+        <svg class="ui-ico" style="color:var(--primary);"><use href="#ico-user"/></svg> 勇者個人資料區
+      </h3>
+      <button class="btn btn-outline btn-sm" onclick="closeModal('modalProfile')">關閉</button>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label">登入帳號</label>
+      <div id="profileAccountText" style="padding:10px 14px; background:#f1f5f9; border-radius:10px; font-weight:800; color:#334155;">—</div>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label" for="profileNicknameInput">排行榜顯示暱稱（先到先得、不可重複）</label>
+      <input type="text" id="profileNicknameInput" class="form-input" placeholder="請輸入新暱稱（2～16 字）" maxlength="16" onkeydown="if(event.key==='Enter') saveProfileNickname()">
+      <span class="form-hint">暱稱不可與其他勇者重複，且不得包含不雅、性、暴力、犯罪或負面字眼。</span>
+    </div>
+
+    <div style="background:#f8fafc; border:1.5px solid #e2e8f0; border-radius:12px; padding:12px; margin-bottom:16px; font-size:0.86rem; color:#475569;">
+      <div><strong>各區積分：</strong><span id="profileScoresBreakdown">一年級 0 ／ 二年級 0 ／ 三年級 0 ／ 2000單 0</span></div>
+      <div style="margin-top:4px;"><strong>全區總積分：</strong><span id="profileTotalScore" style="color:var(--primary); font-weight:900;">0</span> 分｜<strong>最高連擊：</strong><span id="profileMaxCombo">0</span></div>
+    </div>
+
+    <button id="saveNicknameBtn" class="btn btn-primary" style="width:100%;" onclick="saveProfileNickname()">儲存新暱稱</button>
   </div>
 </div>
 
@@ -2145,13 +2178,18 @@ async function handleAuthSubmit() {
         showToast('請輸入要顯示在排行榜上的暱稱！');
         return;
       }
+      const nickErr = validateNickname(nicknameInput);
+      if (nickErr) {
+        showToast(nickErr);
+        return;
+      }
       if (existing) {
         showToast('此帳號已被註冊，請換一個帳號或直接登入！');
         return;
       }
       const nicknameTaken = localUsers.some(u => u.nickname.toLowerCase() === nicknameInput.toLowerCase());
       if (nicknameTaken) {
-        showToast('此暱稱已被其他勇者使用，請換一個暱稱！');
+        showToast('此暱稱已被其他勇者使用（先到先得），請換一個暱稱！');
         return;
       }
 
@@ -2226,16 +2264,19 @@ function updateHeaderUser() {
   const badge = document.getElementById('headerUserBadge');
   const logoutBtn = document.getElementById('logoutBtn');
   const nbBtn = document.getElementById('headerNotebookBtn');
+  const profBtn = document.getElementById('headerProfileBtn');
   if (currentUser) {
     badge.style.display = 'flex';
     logoutBtn.style.display = 'inline-flex';
     nbBtn.style.display = 'inline-flex';
+    if (profBtn) profBtn.style.display = 'inline-flex';
     document.getElementById('headerNickname').textContent = currentUser.nickname;
     document.getElementById('headerUserScore').textContent = `${currentUser.score || 0} 分`;
   } else {
     badge.style.display = 'none';
     logoutBtn.style.display = 'none';
     nbBtn.style.display = 'none';
+    if (profBtn) profBtn.style.display = 'none';
   }
 }
 
@@ -3140,16 +3181,16 @@ function renderLeaderboardTable() {
   const catKey = selectedLeaderboardCat;
   const users = [...getUsers()]
     .map(normalizeUserRecord)
-    .filter(u => (u.scores[catKey] || 0) > 0 || (u.score || 0) > 0)
+    .filter(u => (u.scores[catKey] || 0) > 0)
     .sort((a, b) => {
       const diff = (b.scores[catKey] || 0) - (a.scores[catKey] || 0);
       if (diff !== 0) return diff;
-      return (b.score || 0) - (a.score || 0);
+      return (b.maxCombo || 0) - (a.maxCombo || 0);
     });
 
   const tbody = document.getElementById('leaderboardBody');
   if (users.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--text-muted); padding:20px;">${CATEGORY_LABELS[catKey]}目前尚無勇者紀錄，快來成為第一位上榜者！</td></tr>`;
+    tbody.innerHTML = '';
     return;
   }
 
@@ -3172,6 +3213,117 @@ function renderLeaderboardTable() {
       </tr>
     `;
   }).join('');
+}
+
+// ==================== 16B. 個人資料區、先到先得暱稱與不雅字詞過濾 ====================
+const FORBIDDEN_NICKNAME_TERMS = [
+  // 性相關／色情／不雅
+  '色情', '情色', '做愛', '性交', '口交', '肛交', '自慰', '打手槍', '約砲', '援交', '嫖', '妓', '蕩婦', '淫', '騷',
+  '奶子', '大奶', '美乳', '乳頭', '陰莖', '陰道', '屌', '雞巴', '懶叫', '老二', '鮑魚', '尻', '幹你娘', '操你媽',
+  'sex', 'porn', 'xxx', 'nude', 'naked', 'hentai', 'horny', 'blowjob', 'handjob', 'pussy', 'dick', 'cock', 'boob', 'slut', 'whore', 'bitch',
+  // 暴力／血腥／自殘／武器傷害
+  '殺人', '殺死', '砍死', '捅死', '槍殺', '虐殺', '血腥', '暴打', '毆打', '凌虐', '酷刑', '炸彈', '恐怖攻擊',
+  '自殺', '自殘', '跳樓', '割腕', '上吊',
+  'kill', 'murder', 'slaughter', 'torture', 'bloody', 'gore', 'suicide', 'terrorist', 'bomb', 'shoot', 'stab',
+  // 犯罪／毒品／詐騙／賭博／幫派
+  '毒品', '海洛因', '安非他命', '大麻', '吸毒', '販毒', '走私', '搶劫', '偷竊', '強姦', '性侵', '猥褻', '詐騙',
+  '洗錢', '賭博', '簽賭', '黑道', '幫派', '恐嚇', '勒索', '綁架', '放火', '縱火',
+  'drug', 'cocaine', 'heroin', 'meth', 'robbery', 'theft', 'rape', 'scam', 'gamble', 'gang', 'mafia',
+  // 負面／霸凌／仇恨／貶損
+  '白癡', '智障', '腦殘', '垃圾', '廢物', '狗屎', '畜生', '禽獸', '死全家', '去死', '滾開', '討厭', '爛人', '遜咖',
+  '蠢蛋', '笨蛋', '神經病', '憂鬱', '絕望', '恨死', '詛咒', '霸凌', ' loser', 'idiot', 'stupid', 'dumb', 'trash', 'die', 'hate', 'jerk', 'fool'
+];
+
+function validateNickname(rawNick) {
+  const nick = String(rawNick || '').trim();
+  if (nick.length < 2 || nick.length > 16) {
+    return '暱稱長度需介於 2 到 16 個字元之間！';
+  }
+  if (/^(管理員|老師|系統|官方|admin|administrator|moderator|bot|電腦勇者)/i.test(nick)) {
+    return '暱稱不得使用系統或管理員相關字眼！';
+  }
+  const lower = nick.toLowerCase();
+  const compact = lower.replace(/[\s_\-\.\*~`!@#$%^&*()+=\[\]{}|\;:'",<>?\/]+/g, '');
+  for (const term of FORBIDDEN_NICKNAME_TERMS) {
+    const tNorm = term.toLowerCase().trim();
+    if (!tNorm) continue;
+    if (lower.includes(tNorm) || compact.includes(tNorm)) {
+      return '暱稱包含不適當字眼（性、暴力、犯罪或負面等用字），請重新輸入！';
+    }
+  }
+  return null;
+}
+
+function openProfileModal() {
+  if (!currentUser) {
+    showToast('請先登入帳號！');
+    return;
+  }
+  const u = normalizeUserRecord(currentUser);
+  currentUser = u;
+  document.getElementById('profileAccountText').textContent = u.account;
+  document.getElementById('profileNicknameInput').value = u.nickname;
+  document.getElementById('profileScoresBreakdown').textContent =
+    `一年級 ${u.scores.grade1} ／ 二年級 ${u.scores.grade2} ／ 三年級 ${u.scores.grade3} ／ 2000單 ${u.scores.vocab2000}`;
+  document.getElementById('profileTotalScore').textContent = u.score || 0;
+  document.getElementById('profileMaxCombo').textContent = u.maxCombo || 0;
+  openModal('modalProfile');
+  setTimeout(() => document.getElementById('profileNicknameInput').focus(), 80);
+}
+
+async function saveProfileNickname() {
+  if (!currentUser) return;
+  const inputEl = document.getElementById('profileNicknameInput');
+  const btn = document.getElementById('saveNicknameBtn');
+  const newNick = inputEl.value.trim();
+
+  const errMsg = validateNickname(newNick);
+  if (errMsg) {
+    showToast(errMsg);
+    inputEl.focus();
+    return;
+  }
+
+  if (newNick === currentUser.nickname) {
+    showToast('此即為你目前的暱稱');
+    closeModal('modalProfile');
+    return;
+  }
+
+  btn.disabled = true;
+  try {
+    const allUsers = getUsers().map(normalizeUserRecord);
+    const conflict = allUsers.find(
+      u => u.account.toLowerCase() !== currentUser.account.toLowerCase() &&
+           u.nickname.toLowerCase() === newNick.toLowerCase()
+    );
+    if (conflict) {
+      showToast('此暱稱已被其他勇者搶先註冊（先到先得），請換一個！');
+      inputEl.focus();
+      return;
+    }
+
+    const updatedUser = normalizeUserRecord({
+      ...currentUser,
+      nickname: newNick,
+      updatedAt: new Date().toLocaleString()
+    });
+
+    currentUser = updatedUser;
+    const nextList = allUsers.map(u => u.account === updatedUser.account ? updatedUser : u);
+    saveUsers(nextList);
+
+    if (firebaseDb && isCloudReady) {
+      await cloudSaveUser(updatedUser);
+    }
+
+    updateHeaderUser();
+    sendPresenceHeartbeat();
+    closeModal('modalProfile');
+    showToast(`暱稱已更新為「${newNick}」！`);
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 // ==================== 17. 老師後台（查看註冊與在線人員、刪除資料） ====================
@@ -3295,8 +3447,8 @@ function escapeHtml(str) {
 
 function escapeAttr(str) {
   return String(str)
-    .replace(/\/g, '\\')
-    .replace(/'/g, "\'");
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'");
 }
 </script>
 </body>
