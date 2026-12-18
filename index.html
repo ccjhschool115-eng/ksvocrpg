@@ -1773,7 +1773,8 @@
       </div>
 
       <div style="margin-top:16px; text-align:right;">
-        <button type="button" class="btn btn-outline btn-sm" onclick="abortGame()">放棄本局返回</button>
+        <span id="noAbortHint" style="display:none; font-size:0.84rem; font-weight:800; color:#9f1239; background:#fff1f2; border:1.5px solid #fecdd3; border-radius:999px; padding:5px 12px;">邀請對戰進行中，無法放棄本局返回</span>
+        <button id="abortGameBtn" type="button" class="btn btn-outline btn-sm" onclick="abortGame()">放棄本局返回</button>
       </div>
     </div>
   </section>
@@ -2143,7 +2144,7 @@ function getTaipeiWeekKey(dateObj = new Date()) {
 }
 
 
-const DAILY_LOGIN_LIMIT_MS = 30 * 60 * 1000;
+const DAILY_LOGIN_LIMIT_MS = 60 * 60 * 1000;
 let _lastTickMs = Date.now();
 let _pendingForcedLogout = false;
 let _isInviteMatch = false;
@@ -2175,7 +2176,7 @@ function tickDailyLoginLimit() {
     if (gameState.active) {
       _pendingForcedLogout = true;
     } else {
-      showToast('今日累積登入已達 30 分鐘，系統自動登出');
+      showToast('今日累積登入已達 60 分鐘，系統自動登出');
       logoutUser();
     }
   }
@@ -2494,31 +2495,72 @@ async function cloudClearAllUsers() {
 }
 
 // ==================== 10. 帳號邀請對戰系統 ====================
+let _activeInviteRef = null;
+let _activeRoomAttacksRef = null;
+
+function getSafeInviteKey(account) {
+  return getSafeDbKey(String(account || '').trim().toLowerCase());
+}
+
+function stopListeningForInvites() {
+  if (_activeInviteRef) {
+    try { _activeInviteRef.off(); } catch (e) {}
+    _activeInviteRef = null;
+  }
+}
+
 function listenForInvites() {
   if (!firebaseDb || !currentUser) return;
-  const myKey = getSafeDbKey(currentUser.account);
-  firebaseDb.ref('invites/' + myKey).on('value', (snap) => {
+  stopListeningForInvites();
+  const myKey = getSafeInviteKey(currentUser.account);
+  _activeInviteRef = firebaseDb.ref('invites/' + myKey);
+  _activeInviteRef.on('value', (snap) => {
     const inv = snap.val();
     if (!inv || !inv.fromAccount) return;
-    if (inv.status === 'pending' && Date.now() - (inv.createdAt || 0) < 60000) {
+    if (inv.status === 'pending' && Date.now() - (inv.createdAt || 0) < 90000) {
       incomingInvite = inv;
       document.getElementById('inviteAlertText').textContent = `勇者「${inv.fromNickname}」邀請你進行 PK 對戰！（${CATEGORY_LABELS[inv.grade] || '一年級'}）`;
       document.getElementById('inviteAlertBox').classList.add('show');
     } else if (inv.status === 'accepted' && pendingSentInviteId && inv.id === pendingSentInviteId) {
       pendingSentInviteId = null;
       document.getElementById('inviteStatusHint').textContent = '對方已同意，進入對戰！';
-      startGame('match', false, { forcedRival: inv.toNickname || inv.fromNickname });
+      try { firebaseDb.ref('invites/' + myKey).remove(); } catch (e) {}
+      startGame('match', false, {
+        forcedRival: inv.toNickname || inv.fromNickname,
+        inviteRoomKey: inv.id
+      });
+    } else if (inv.status === 'declined' && pendingSentInviteId && inv.id === pendingSentInviteId) {
+      pendingSentInviteId = null;
+      document.getElementById('inviteStatusHint').textContent = '對方已婉拒對戰邀請。';
+      try { firebaseDb.ref('invites/' + myKey).remove(); } catch (e) {}
+      showToast('對方已婉拒對戰邀請');
     }
   });
 }
 
 async function sendPkInvite() {
   if (!currentUser) { showToast('請先登入帳號'); return; }
-  const targetAcc = document.getElementById('inviteAccountInput').value.trim();
-  if (!targetAcc) { showToast('請輸入對方的登入帳號'); return; }
-  if (targetAcc.toLowerCase() === currentUser.account.toLowerCase()) { showToast('不能邀請自己對戰喔！'); return; }
+  const rawInput = document.getElementById('inviteAccountInput').value.trim();
+  if (!rawInput) { showToast('請輸入對方的登入帳號'); return; }
 
-  const invId = 'inv_' + Date.now();
+  // 支援不分大小寫比對帳號，若輸入暱稱也能自動對應其帳號
+  const allUsers = getUsers();
+  const matched = allUsers.find(
+    u => u.account.toLowerCase() === rawInput.toLowerCase() || u.nickname.toLowerCase() === rawInput.toLowerCase()
+  );
+  const targetAcc = matched ? matched.account : rawInput;
+  const targetLabel = matched ? `${matched.nickname} (${matched.account})` : targetAcc;
+
+  if (targetAcc.toLowerCase() === currentUser.account.toLowerCase()) {
+    showToast('不能邀請自己對戰喔！');
+    return;
+  }
+  if (!firebaseDb || !isCloudReady) {
+    showToast('目前為本機模式，請確認已連上雲端資料庫後再邀請');
+    return;
+  }
+
+  const invId = 'inv_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
   const payload = {
     id: invId,
     fromAccount: currentUser.account,
@@ -2527,46 +2569,78 @@ async function sendPkInvite() {
     grade: selectedGrade,
     bankIdx: selectedBankIdx,
     bankCat: selectedBankCategory,
+    answerType: selectedAnswerType,
     status: 'pending',
     createdAt: Date.now()
   };
   pendingSentInviteId = invId;
-  document.getElementById('inviteStatusHint').textContent = `已發送邀請給 ${targetAcc}，等待同意中...`;
+  document.getElementById('inviteStatusHint').textContent = `已發送邀請給 ${targetLabel}，等待對方同意中...`;
 
-  if (firebaseDb && isCloudReady) {
-    await firebaseDb.ref('invites/' + getSafeDbKey(targetAcc)).set(payload);
-    showToast(`已向帳號「${targetAcc}」發送對戰邀請！`);
-  } else {
-    showToast('本機模式無法跨裝置邀請，請確認已連上雲端');
+  try {
+    await firebaseDb.ref('invites/' + getSafeInviteKey(targetAcc)).set(payload);
+    showToast(`已向「${targetLabel}」發送對戰邀請！`);
+  } catch (err) {
+    pendingSentInviteId = null;
+    document.getElementById('inviteStatusHint').textContent = '發送失敗，請檢查網路連線。';
+    showToast('邀請發送失敗，請稍後再試');
   }
 }
 
 async function acceptIncomingInvite() {
   if (!incomingInvite || !currentUser) return;
   const inv = incomingInvite;
+  incomingInvite = null;
   document.getElementById('inviteAlertBox').classList.remove('show');
+
   if (firebaseDb && isCloudReady) {
-    await firebaseDb.ref('invites/' + getSafeDbKey(currentUser.account)).remove();
-    await firebaseDb.ref('invites/' + getSafeDbKey(inv.fromAccount)).set({
-      id: inv.id,
-      status: 'accepted',
-      fromAccount: currentUser.account,
-      fromNickname: currentUser.nickname,
-      toNickname: currentUser.nickname,
-      createdAt: Date.now()
-    });
+    try {
+      await firebaseDb.ref('invites/' + getSafeInviteKey(currentUser.account)).remove();
+      await firebaseDb.ref('invites/' + getSafeInviteKey(inv.fromAccount)).set({
+        id: inv.id,
+        status: 'accepted',
+        fromAccount: currentUser.account,
+        fromNickname: currentUser.nickname,
+        toNickname: currentUser.nickname,
+        createdAt: Date.now()
+      });
+    } catch (e) {
+      showToast('回傳同意訊號失敗，請確認網路連線');
+      return;
+    }
   }
+
   selectGrade(inv.grade || 'grade1');
   if (inv.bankCat && inv.grade !== 'vocab2000') selectBankCategory(inv.bankCat);
+  if (typeof inv.bankIdx === 'number') {
+    const sel = document.getElementById('bankSelect');
+    if (sel && sel.options[inv.bankIdx]) {
+      sel.value = String(inv.bankIdx);
+      onBankChange();
+    }
+  }
+  if (inv.answerType) selectAnswerType(inv.answerType);
+
   startGame('match', false, { forcedRival: inv.fromNickname, inviteRoomKey: inv.id });
 }
 
 async function declineIncomingInvite() {
+  const inv = incomingInvite;
+  incomingInvite = null;
   document.getElementById('inviteAlertBox').classList.remove('show');
   if (firebaseDb && currentUser) {
-    await firebaseDb.ref('invites/' + getSafeDbKey(currentUser.account)).remove();
+    try {
+      await firebaseDb.ref('invites/' + getSafeInviteKey(currentUser.account)).remove();
+      if (inv && inv.fromAccount) {
+        await firebaseDb.ref('invites/' + getSafeInviteKey(inv.fromAccount)).set({
+          id: inv.id,
+          status: 'declined',
+          fromAccount: currentUser.account,
+          fromNickname: currentUser.nickname,
+          createdAt: Date.now()
+        });
+      }
+    } catch (e) {}
   }
-  incomingInvite = null;
   showToast('已婉拒對戰邀請');
 }
 
@@ -2835,7 +2909,16 @@ function updateHeaderUser() {
 
 function logoutUser() {
   stopAllTimers();
+  stopListeningForInvites();
   removePresence();
+  gameState.active = false;
+  _isInviteMatch = false;
+  _inviteRoomKey = '';
+  if (_activeRoomAttacksRef) {
+    try { _activeRoomAttacksRef.off(); } catch (e) {}
+    _activeRoomAttacksRef = null;
+  }
+  updateAbortButtonState();
   currentUser = null;
   equippedItems.clear();
   safeRemoveItem(SESSION_STORAGE_KEY);
@@ -3347,6 +3430,18 @@ function selectAnswerType(type) {
 }
 
 
+function updateAbortButtonState() {
+  const btn = document.getElementById('abortGameBtn');
+  const hint = document.getElementById('noAbortHint');
+  if (btn) {
+    btn.style.display = _isInviteMatch ? 'none' : 'inline-flex';
+    btn.disabled = _isInviteMatch;
+  }
+  if (hint) {
+    hint.style.display = _isInviteMatch ? 'inline-block' : 'none';
+  }
+}
+
 function setupInviteRoom(roomKey) {
   _isInviteMatch = Boolean(roomKey);
   _inviteRoomKey = roomKey || '';
@@ -3354,9 +3449,15 @@ function setupInviteRoom(roomKey) {
   _freezeUntilMs = 0;
   _handledAttackIds.clear();
   renderInterferenceBar();
+  updateAbortButtonState();
 
+  if (_activeRoomAttacksRef) {
+    try { _activeRoomAttacksRef.off(); } catch (e) {}
+    _activeRoomAttacksRef = null;
+  }
   if (!firebaseDb || !currentUser || !_inviteRoomKey) return;
-  firebaseDb.ref('rooms/' + _inviteRoomKey + '/attacks').on('child_added', (snap) => {
+  _activeRoomAttacksRef = firebaseDb.ref('rooms/' + _inviteRoomKey + '/attacks');
+  _activeRoomAttacksRef.on('child_added', (snap) => {
     const atk = snap.val();
     if (!atk || !atk.id || _handledAttackIds.has(atk.id)) return;
     if (atk.fromAccount === currentUser.account) return;
@@ -3822,12 +3923,36 @@ function triggerPlayerDamage(reason) {
 }
 
 function stopAllTimers() { clearInterval(gameState.timerId); clearInterval(gameState.rivalTimerId); }
-function abortGame() { stopAllTimers(); stopSpeechNow(); gameState.active = false; sendPresenceHeartbeat(); showScreen('screenLobby'); }
+function abortGame() {
+  if (_isInviteMatch && gameState.active) {
+    showToast('邀請對戰進行中，無法放棄本局返回！');
+    return;
+  }
+  stopAllTimers();
+  stopSpeechNow();
+  gameState.active = false;
+  _isInviteMatch = false;
+  _inviteRoomKey = '';
+  if (_activeRoomAttacksRef) {
+    try { _activeRoomAttacksRef.off(); } catch (e) {}
+    _activeRoomAttacksRef = null;
+  }
+  updateAbortButtonState();
+  sendPresenceHeartbeat();
+  showScreen('screenLobby');
+}
 
 async function finishGame(isWin) {
   stopAllTimers();
   stopSpeechNow();
   gameState.active = false;
+  _isInviteMatch = false;
+  _inviteRoomKey = '';
+  if (_activeRoomAttacksRef) {
+    try { _activeRoomAttacksRef.off(); } catch (e) {}
+    _activeRoomAttacksRef = null;
+  }
+  updateAbortButtonState();
   if (isWin) {
     const eqWep = getEquippedWeaponId();
     if (eqWep === 'potion' && gameState.isNotebookDrill) gameState.score += 100;
@@ -3891,7 +4016,7 @@ async function finishGame(isWin) {
   if (_pendingForcedLogout) {
     _pendingForcedLogout = false;
     setTimeout(() => {
-      showToast('今日登入已達 30 分鐘上限，本局結算後強制登出');
+      showToast('今日登入已達 60 分鐘上限，本局結算後強制登出');
       logoutUser();
     }, 1800);
   }
