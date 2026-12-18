@@ -1404,12 +1404,39 @@
     height: 40px;
   }
   #profileWeaponOptions {
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(2, 1fr);
   }
-  @media (max-width: 600px) {
+  @media (max-width: 520px) {
     #profileWeaponOptions {
-      grid-template-columns: repeat(2, 1fr);
+      grid-template-columns: 1fr;
     }
+  }
+  .weapon-thumb-btn {
+    flex-direction: row;
+    justify-content: flex-start;
+    text-align: left;
+    gap: 10px;
+    padding: 8px 10px;
+  }
+  .weapon-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .weapon-name {
+    font-size: 0.84rem;
+    font-weight: 800;
+    line-height: 1.25;
+  }
+  .weapon-desc {
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--text-muted);
+    line-height: 1.3;
+  }
+  .part-thumb-btn.active .weapon-desc {
+    color: #4338ca;
   }
 
 
@@ -1846,28 +1873,24 @@
 
 <!-- Modal: Profile -->
 <div id="modalProfile" class="modal-backdrop">
-  <div class="modal-box modal-sm" style="max-width:460px;">
+  <div class="modal-box" style="max-width:560px;">
     <div class="modal-header">
       <h3 style="display:inline-flex; align-items:center; gap:6px;">
         <svg class="ui-ico" style="color:var(--primary);"><use href="#ico-user"/></svg> 勇者個人資料區
       </h3>
       <button class="btn btn-outline btn-sm" onclick="closeModal('modalProfile')">關閉</button>
     </div>
-    <div class="avatar-preview-wrap">
+    <div class="avatar-preview-wrap" style="justify-content:center;">
       <div id="profileAvatarPreview" class="avatar-stage-box"></div>
-      <div style="flex:1; min-width:160px;">
-        <div style="font-weight:900; color:#1e1b4b; font-size:0.95rem;">勇者外觀訂製</div>
-        <div style="font-size:0.78rem; color:#64748b; margin-top:2px;">各含 3 款基礎免費配置與 3 款積分兌換造型，可於下方切換或前往商店解鎖。</div>
-      </div>
     </div>
 
     <div class="form-group">
-      <label class="form-label">1. 面部表情選擇（3 款基礎 ＋ 3 款積分兌換，附縮圖）</label>
+      <label class="form-label">1. 面部表情</label>
       <div id="profileFaceOptions" class="avatar-part-row"></div>
     </div>
 
     <div class="form-group">
-      <label class="form-label">2. 武器與配件配置（3 款基礎 ＋ 7 款積分兌換，共 10 款附縮圖）</label>
+      <label class="form-label">2. 武器與配件</label>
       <div id="profileWeaponOptions" class="avatar-part-row"></div>
     </div>
 
@@ -2838,7 +2861,10 @@ function openShopModal() {
             <span class="shop-tier ${item.tier}">${item.tierLabel}</span>
             <span style="font-size:0.8rem; font-weight:800; color:#475569;">擁有：${owned}</span>
           </div>
-          <strong style="font-size:1.05rem; color:#1e1b4b;">${item.name}</strong>
+          <div style="display:flex; align-items:center; gap:10px; margin-top:4px;">
+            <span class="part-thumb-svg" style="width:42px;height:42px;flex-shrink:0;">${renderShopItemSvg(item.id)}</span>
+            <strong style="font-size:1.05rem; color:#1e1b4b;">${item.name}</strong>
+          </div>
           <div style="font-size:0.82rem; color:var(--text-muted); margin-top:4px; line-height:1.4;">${item.desc}</div>
         </div>
         <div style="display:flex; justify-content:space-between; align-items:center;">
@@ -3011,6 +3037,212 @@ async function saveProfileNickname() {
   } finally {
     if (btn) btn.disabled = false;
   }
+}
+
+
+// ==================== 16C. 道具圖示、勇者面部與 10 款武器配件訂製（附縮圖與遮罩） ====================
+function renderShopItemSvg(itemId) {
+  switch (itemId) {
+    case 'hourglass':
+      return `<svg viewBox="0 0 100 100"><rect x="26" y="16" width="48" height="8" rx="3" fill="#f59e0b"/><rect x="26" y="76" width="48" height="8" rx="3" fill="#f59e0b"/><path d="M32 24 L68 24 L54 50 L68 76 L32 76 L46 50 Z" fill="#fef3c7" stroke="#d97706" stroke-width="3"/><polygon points="38,72 62,72 50,56" fill="#f59e0b"/></svg>`;
+    case 'lens':
+      return `<svg viewBox="0 0 100 100"><circle cx="44" cy="44" r="24" fill="#38bdf8" fill-opacity="0.35" stroke="#38bdf8" stroke-width="5"/><line x1="62" y1="62" x2="84" y2="84" stroke="#cbd5e1" stroke-width="8" stroke-linecap="round"/><circle cx="36" cy="36" r="5" fill="#e0f2fe"/></svg>`;
+    case 'hex_curse':
+      return `<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="32" fill="#7f1d1d" stroke="#ef4444" stroke-width="4"/><path d="M35 35 L65 65 M65 35 L35 65" stroke="#fca5a5" stroke-width="6" stroke-linecap="round"/></svg>`;
+    case 'time_freeze':
+      return `<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="30" fill="#0284c7" stroke="#bae6fd" stroke-width="4"/><path d="M50 24 L50 76 M24 50 L76 50 M32 32 L68 68 M68 32 L32 68" stroke="#e0f2fe" stroke-width="4" stroke-linecap="round"/></svg>`;
+    case 'shield':
+      return `<svg viewBox="0 0 100 100"><path d="M50 14 L82 26 V52 C82 72 68 84 50 90 C32 84 18 72 18 52 V26 Z" fill="#f59e0b" stroke="#fef08a" stroke-width="4"/><path d="M50 28 L66 36 V52 C66 64 58 72 50 76 C42 72 34 64 34 52 V36 Z" fill="#fffbeb"/></svg>`;
+    case 'banner':
+      return `<svg viewBox="0 0 100 100"><rect x="24" y="18" width="52" height="64" rx="8" fill="#d97706" stroke="#fde047" stroke-width="4"/><text x="50" y="52" text-anchor="middle" fill="#fffbeb" font-size="20" font-weight="900">x1.5</text><text x="50" y="70" text-anchor="middle" fill="#fde047" font-size="14" font-weight="900">XP</text></svg>`;
+    case 'sword':
+      return `<svg viewBox="0 0 100 100"><path d="M24 76 L76 20 L84 28 L32 84 Z" fill="#a855f7" stroke="#f3e8ff" stroke-width="3"/><line x1="20" y1="66" x2="38" y2="84" stroke="#facc15" stroke-width="6" stroke-linecap="round"/></svg>`;
+    case 'sage':
+      return `<svg viewBox="0 0 100 100"><polygon points="50,14 78,44 50,86 22,44" fill="#10b981" stroke="#a7f3d0" stroke-width="4"/><polygon points="50,28 64,44 50,68 36,44" fill="#ecfdf5"/></svg>`;
+    default:
+      return `<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="28" fill="#6366f1"/></svg>`;
+  }
+}
+
+const AVATAR_FACES = [
+  { id: 'smile', name: '元氣微笑', unlockItem: null },
+  { id: 'focus', name: '專注冷靜', unlockItem: null },
+  { id: 'cheer', name: '開朗歡呼', unlockItem: null },
+  { id: 'heroic', name: '英勇自信', unlockItem: 'face_heroic' },
+  { id: 'goggles', name: '探險護目鏡', unlockItem: 'face_goggles' },
+  { id: 'blaze', name: '烈焰鬥志', unlockItem: 'face_blaze' }
+];
+
+const AVATAR_WEAPONS = [
+  { id: 'dagger', name: '新手短劍', desc: '答對額外 +5 分', unlockItem: null },
+  { id: 'buckler', name: '木質圓盾', desc: '答錯扣分減少 10%', unlockItem: null },
+  { id: 'wand', name: '學徒法杖', desc: '3 連擊起每題 +5 分', unlockItem: null },
+  { id: 'potion', name: '魔藥與卷軸', desc: '錯題特訓通關 +100 分', unlockItem: 'gear_potion' },
+  { id: 'twin_dagger', name: '雙刃匕首', desc: '神速答對額外 +15 分', unlockItem: 'gear_dagger_twin' },
+  { id: 'battle_axe', name: '戰斧', desc: '20% 機率額外 +1 傷害', unlockItem: 'gear_axe' },
+  { id: 'helm', name: '騎士盔盾', desc: '每局首次失誤免扣分', unlockItem: 'gear_helm' },
+  { id: 'magic_scroll', name: '秘法卷軸', desc: '句型／打字答對 +15 分', unlockItem: 'gear_scroll' },
+  { id: 'dragon', name: '炎魔戰刃', desc: '擊敗最終 BOSS +150 分', unlockItem: 'gear_dragon' },
+  { id: 'treasure_chest', name: '寶箱守護者', desc: '通關結算總分 +10%', unlockItem: 'gear_chest' }
+];
+
+
+function getEquippedWeaponId() {
+  if (!currentUser || !currentUser.avatar) return 'dagger';
+  const wid = currentUser.avatar.weapon || 'dagger';
+  return isAvatarPartUnlocked(currentUser, 'weapon', wid) ? wid : 'dagger';
+}
+
+function getDefaultAvatar() {
+  return { face: 'smile', weapon: 'dagger' };
+}
+
+function isAvatarPartUnlocked(user, partType, partId) {
+  const list = partType === 'face' ? AVATAR_FACES : AVATAR_WEAPONS;
+  const found = list.find(x => x.id === partId);
+  if (!found || !found.unlockItem) return true;
+  return Boolean(user && user.inventory && (user.inventory[found.unlockItem] || 0) > 0);
+}
+
+function renderFaceOnlySvg(faceId) {
+  let aura = '';
+  if (faceId === 'blaze') {
+    aura = `<path d="M20 44 C12 24, 28 10, 38 17 C42 6, 58 6, 62 17 C72 10, 88 24, 80 44 Z" fill="#f97316"/>`;
+  }
+  let head = `<rect x="24" y="22" width="52" height="56" rx="18" fill="#fde68a" stroke="#78350f" stroke-width="3"/>`;
+  if (faceId === 'heroic') {
+    head = `<path d="M22 30 L50 15 L78 30 L74 68 L50 82 L26 68 Z" fill="#fed7aa" stroke="#9a3412" stroke-width="3"/>`;
+  } else if (faceId === 'goggles') {
+    head = `<circle cx="50" cy="50" r="26" fill="#fde68a" stroke="#1e3a8a" stroke-width="3"/>`;
+  }
+
+  let expr = '';
+  if (faceId === 'smile') {
+    expr = `<circle cx="39" cy="46" r="3.5" fill="#1e293b"/><circle cx="61" cy="46" r="3.5" fill="#1e293b"/><path d="M39 58 Q50 66 61 58" stroke="#9a3412" stroke-width="3" fill="none" stroke-linecap="round"/>`;
+  } else if (faceId === 'focus') {
+    expr = `<line x1="34" y1="44" x2="45" y2="47" stroke="#1e293b" stroke-width="3" stroke-linecap="round"/><line x1="66" y1="44" x2="55" y2="47" stroke="#1e293b" stroke-width="3" stroke-linecap="round"/><circle cx="39" cy="50" r="2.5" fill="#0f172a"/><circle cx="61" cy="50" r="2.5" fill="#0f172a"/><line x1="42" y1="63" x2="58" y2="63" stroke="#334155" stroke-width="3" stroke-linecap="round"/>`;
+  } else if (faceId === 'cheer') {
+    expr = `<path d="M34 46 Q39 40 45 46" stroke="#1e293b" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M55 46 Q61 40 66 46" stroke="#1e293b" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M38 57 Q50 70 62 57 Z" fill="#ef4444" stroke="#7f1d1d" stroke-width="2"/>`;
+  } else if (faceId === 'heroic') {
+    expr = `<path d="M33 41 L46 46" stroke="#7c2d12" stroke-width="3.5" stroke-linecap="round"/><path d="M67 41 L54 46" stroke="#7c2d12" stroke-width="3.5" stroke-linecap="round"/><circle cx="39" cy="49" r="3" fill="#1e293b"/><circle cx="61" cy="49" r="3" fill="#1e293b"/><path d="M38 60 Q50 67 62 60" stroke="#7c2d12" stroke-width="3" fill="none" stroke-linecap="round"/>`;
+  } else if (faceId === 'goggles') {
+    expr = `<rect x="27" y="34" width="46" height="16" rx="8" fill="#0284c7" stroke="#0f172a" stroke-width="2.5"/><circle cx="39" cy="42" r="5" fill="#e0f2fe"/><circle cx="61" cy="42" r="5" fill="#e0f2fe"/><path d="M41 60 Q50 66 59 60" stroke="#1e293b" stroke-width="3" fill="none" stroke-linecap="round"/>`;
+  } else {
+    expr = `<polygon points="33,43 46,48 33,50" fill="#fef08a"/><polygon points="67,43 54,48 67,50" fill="#fef08a"/><path d="M37 59 Q50 68 63 59" stroke="#facc15" stroke-width="3.2" fill="none" stroke-linecap="round"/>`;
+  }
+  return `<svg viewBox="0 0 100 100">${aura}${head}${expr}</svg>`;
+}
+
+function renderWeaponOnlySvg(weaponId) {
+  switch (weaponId) {
+    case 'buckler':
+      return `<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="28" fill="#b45309" stroke="#fde68a" stroke-width="4"/><circle cx="50" cy="50" r="10" fill="#fbbf24"/></svg>`;
+    case 'wand':
+      return `<svg viewBox="0 0 100 100"><line x1="35" y1="78" x2="68" y2="30" stroke="#a855f7" stroke-width="6" stroke-linecap="round"/><polygon points="72,18 80,32 64,32" fill="#fde047"/></svg>`;
+    case 'potion':
+      return `<svg viewBox="0 0 100 100"><rect x="43" y="18" width="14" height="10" rx="2" fill="#cbd5e1"/><circle cx="50" cy="58" r="24" fill="#10b981" stroke="#ecfdf5" stroke-width="3.5"/><circle cx="42" cy="50" r="5" fill="#a7f3d0"/></svg>`;
+    case 'helm':
+      return `<svg viewBox="0 0 100 100"><path d="M24 56 C24 24, 76 24, 76 56 L76 74 L58 74 L58 52 L42 52 L42 74 L24 74 Z" fill="#64748b" stroke="#e2e8f0" stroke-width="3"/><rect x="46" y="14" width="8" height="14" fill="#ef4444"/></svg>`;
+    case 'dragon':
+      return `<svg viewBox="0 0 100 100"><path d="M25 75 L76 22 L84 30 L33 83 Z" fill="#ef4444" stroke="#fef08a" stroke-width="3"/><line x1="20" y1="66" x2="40" y2="86" stroke="#facc15" stroke-width="5" stroke-linecap="round"/></svg>`;
+    case 'twin_dagger':
+      return `<svg viewBox="0 0 100 100"><path d="M22 72 L56 24 L62 30 L28 78 Z" fill="#e2e8f0" stroke="#475569" stroke-width="2.5"/><path d="M42 78 L78 32 L84 38 L48 84 Z" fill="#93c5fd" stroke="#1e3a8a" stroke-width="2.5"/></svg>`;
+    case 'battle_axe':
+      return `<svg viewBox="0 0 100 100"><line x1="30" y1="84" x2="72" y2="20" stroke="#92400e" stroke-width="6" stroke-linecap="round"/><path d="M54 22 C74 18, 84 32, 76 48 L56 36 Z" fill="#cbd5e1" stroke="#334155" stroke-width="2.5"/></svg>`;
+    case 'magic_scroll':
+      return `<svg viewBox="0 0 100 100"><rect x="26" y="28" width="48" height="44" rx="6" fill="#fef3c7" stroke="#d97706" stroke-width="3"/><circle cx="26" cy="50" r="7" fill="#f59e0b"/><circle cx="74" cy="50" r="7" fill="#f59e0b"/><line x1="38" y1="42" x2="62" y2="42" stroke="#92400e" stroke-width="2.5"/><line x1="38" y1="56" x2="56" y2="56" stroke="#92400e" stroke-width="2.5"/></svg>`;
+    case 'treasure_chest':
+      return `<svg viewBox="0 0 100 100"><rect x="20" y="34" width="60" height="42" rx="8" fill="#b45309" stroke="#fde68a" stroke-width="3"/><line x1="20" y1="52" x2="80" y2="52" stroke="#78350f" stroke-width="3"/><rect x="44" y="45" width="12" height="14" rx="2" fill="#facc15"/></svg>`;
+    default:
+      return `<svg viewBox="0 0 100 100"><path d="M26 74 L74 26 L80 32 L32 80 Z" fill="#e2e8f0" stroke="#334155" stroke-width="3"/><line x1="22" y1="68" x2="36" y2="82" stroke="#f59e0b" stroke-width="4.5" stroke-linecap="round"/></svg>`;
+  }
+}
+
+function renderHeroAvatarSvg(avatarObj) {
+  const av = avatarObj || getDefaultAvatar();
+  const faceSvg = renderFaceOnlySvg(av.face || 'smile').replace(/^<svg[^>]*>|<\/svg>$/g, '');
+  const wepRaw = renderWeaponOnlySvg(av.weapon || 'dagger').replace(/^<svg[^>]*>|<\/svg>$/g, '');
+  return `<svg viewBox="0 0 100 100">${faceSvg}<g transform="translate(56, 46) scale(0.44)">${wepRaw}</g></svg>`;
+}
+
+function updateHeaderAvatar() {
+  const box = document.getElementById('headerAvatarBox');
+  if (!box) return;
+  box.innerHTML = currentUser ? renderHeroAvatarSvg(currentUser.avatar) : '';
+}
+
+function renderProfileAvatarCustomizer() {
+  if (!currentUser) return;
+  if (!currentUser.avatar) currentUser.avatar = getDefaultAvatar();
+  const prev = document.getElementById('profileAvatarPreview');
+  if (prev) prev.innerHTML = renderHeroAvatarSvg(currentUser.avatar);
+
+  const faceBox = document.getElementById('profileFaceOptions');
+  if (faceBox) {
+    faceBox.innerHTML = AVATAR_FACES.map(f => {
+      const unlocked = isAvatarPartUnlocked(currentUser, 'face', f.id);
+      const active = currentUser.avatar.face === f.id;
+      const costText = (!unlocked && f.unlockItem && COSMETIC_SHOP_CATALOG[f.unlockItem])
+        ? ` (${COSMETIC_SHOP_CATALOG[f.unlockItem].cost.toLocaleString()})` : '';
+      return `
+        <button type="button" class="part-thumb-btn ${active ? 'active' : ''} ${unlocked ? '' : 'locked'}" onclick="selectAvatarPart('face', '${f.id}', ${unlocked})">
+          <span class="part-thumb-svg">${renderFaceOnlySvg(f.id)}</span>
+          <span>${escapeHtml(f.name)}${costText}</span>
+        </button>
+      `;
+    }).join('');
+  }
+
+  const wepBox = document.getElementById('profileWeaponOptions');
+  if (wepBox) {
+    wepBox.innerHTML = AVATAR_WEAPONS.map(w => {
+      const unlocked = isAvatarPartUnlocked(currentUser, 'weapon', w.id);
+      const active = currentUser.avatar.weapon === w.id;
+      const costText = (!unlocked && w.unlockItem && COSMETIC_SHOP_CATALOG[w.unlockItem])
+        ? ` · ${COSMETIC_SHOP_CATALOG[w.unlockItem].cost.toLocaleString()}分` : '';
+      return `
+        <button type="button" class="part-thumb-btn weapon-thumb-btn ${active ? 'active' : ''} ${unlocked ? '' : 'locked'}" onclick="selectAvatarPart('weapon', '${w.id}', ${unlocked})">
+          <span class="part-thumb-svg" style="flex-shrink:0;">${renderWeaponOnlySvg(w.id)}</span>
+          <span class="weapon-info">
+            <span class="weapon-name">${escapeHtml(w.name)}${costText}</span>
+            <span class="weapon-desc">${escapeHtml(w.desc || '')}</span>
+          </span>
+        </button>
+      `;
+    }).join('');
+  }
+}
+
+async function selectAvatarPart(partType, partId, unlocked) {
+  if (!currentUser) return;
+  const list = partType === 'face' ? AVATAR_FACES : AVATAR_WEAPONS;
+  const item = list.find(x => x.id === partId);
+  if (!item) return;
+
+  if (!unlocked && item.unlockItem) {
+    if (!isShopAndBadgeEnabledNow()) {
+      showToast('積分兌換外觀將於台北時間 12/21 正式開放！');
+      return;
+    }
+    const meta = COSMETIC_SHOP_CATALOG[item.unlockItem];
+    if (!meta) return;
+    if ((currentUser.availablePoints || 0) < meta.cost) {
+      showToast(`可用積分不足（需 ${meta.cost.toLocaleString()} 分）`);
+      return;
+    }
+    currentUser.availablePoints -= meta.cost;
+    currentUser.score = currentUser.availablePoints;
+    currentUser.inventory[item.unlockItem] = (currentUser.inventory[item.unlockItem] || 0) + 1;
+    currentUser.stats.shopPurchases = (currentUser.stats.shopPurchases || 0) + 1;
+    showToast(`已兌換外觀「${meta.name}」！`);
+  }
+
+  if (!currentUser.avatar) currentUser.avatar = getDefaultAvatar();
+  currentUser.avatar[partType] = partId;
+  currentUser.updatedAt = new Date().toLocaleString();
+  renderProfileAvatarCustomizer();
+  updateHeaderAvatar();
+  await persistCurrentUser();
 }
 
 // ==================== 17. 錯題本 ====================
@@ -3261,7 +3493,7 @@ function startGame(mode, isNotebookDrill = false, opts = {}) {
     monsterHp: MONSTERS[0].hp, playerHp: maxHp, maxPlayerHp: maxHp,
     score: 0, correctCount: 0, typingCorrectCount: 0, sentenceCorrectCount: 0,
     combo: 0, maxCombo: 0, wrongWords: [], timerId: null, timeLimit, timeLeft: timeLimit,
-    locked: false, hintUsed: false, activeItems,
+    locked: false, hintUsed: false, activeItems, helmGuardUsed: false,
     rivalName, rivalIsHuman, rivalScore: 0, rivalStage: 1, rivalTimerId: null
   };
 
@@ -3502,8 +3734,15 @@ function processCorrectHit(isTyping) {
   const timeMult = ratio >= 0.75 ? 1.30 : (ratio >= 0.50 ? 1.15 : (ratio >= 0.25 ? 1.00 : 0.85));
   const basePts = getCurrentQuestionValue();
   const comboBonus = gameState.combo >= 3 ? Math.min(200, (gameState.combo - 2) * 20) : 0;
-  const gained = Math.round(basePts * timeMult) + comboBonus;
-  const dmg = gameState.activeItems.includes('sword') ? 2 : 1;
+  const eqWep = getEquippedWeaponId();
+  let wepBonus = 0;
+  if (eqWep === 'dagger') wepBonus += 5;
+  if (eqWep === 'wand' && gameState.combo >= 3) wepBonus += 5;
+  if (eqWep === 'twin_dagger' && ratio >= 0.75) wepBonus += 15;
+  if (eqWep === 'magic_scroll' && (isTyping || (_secretCurrentWord && _secretCurrentWord.zh && _secretCurrentWord.zh.includes('______')))) wepBonus += 15;
+  const gained = Math.round(basePts * timeMult) + comboBonus + wepBonus;
+  let dmg = gameState.activeItems.includes('sword') ? 2 : 1;
+  if (eqWep === 'battle_axe' && Math.random() < 0.2) dmg += 1;
 
   gameState.score += gained;
   gameState.monsterHp = Math.max(0, gameState.monsterHp - dmg);
@@ -3548,8 +3787,14 @@ function handleTimeout() {
 function triggerPlayerDamage(reason) {
   // Deduct HALF of the question's score on wrong answer (or 25% if Sage emblem active)
   const qVal = getCurrentQuestionValue();
-  const penaltyRatio = gameState.activeItems.includes('sage') ? 0.25 : 0.5;
-  const penalty = Math.round(qVal * penaltyRatio);
+  const eqWep = getEquippedWeaponId();
+  let penaltyRatio = gameState.activeItems.includes('sage') ? 0.25 : 0.5;
+  if (eqWep === 'buckler') penaltyRatio = Math.max(0.1, penaltyRatio - 0.1);
+  let penalty = Math.round(qVal * penaltyRatio);
+  if (eqWep === 'helm' && !gameState.helmGuardUsed) {
+    gameState.helmGuardUsed = true;
+    penalty = 0;
+  }
   gameState.score = Math.max(0, gameState.score - penalty);
 
   gameState.combo = 0;
@@ -3583,6 +3828,12 @@ async function finishGame(isWin) {
   stopAllTimers();
   stopSpeechNow();
   gameState.active = false;
+  if (isWin) {
+    const eqWep = getEquippedWeaponId();
+    if (eqWep === 'potion' && gameState.isNotebookDrill) gameState.score += 100;
+    if (eqWep === 'dragon') gameState.score += 150;
+    if (eqWep === 'treasure_chest') gameState.score = Math.round(gameState.score * 1.1);
+  }
   if (isWin && gameState.mode === 'match' && gameState.score >= gameState.rivalScore) {
     gameState.score += 200;
     showToast('線上 PK 獲勝！額外 +200 積分');
