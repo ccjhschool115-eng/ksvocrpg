@@ -1981,7 +1981,7 @@
       <input type="text" id="adminUserSearch" class="form-input" style="max-width:260px; padding:8px 12px;" placeholder="搜尋帳號或暱稱..." oninput="renderAdminUsers()">
       <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
         <span id="adminUserCount" style="font-size:0.85rem; color:var(--text-muted); font-weight:700;">共 0 位</span>
-        <button class="btn btn-accent btn-sm" onclick="forceWeeklySettlement()">手動測試週榜結算發獎</button>
+        <button class="btn btn-accent btn-sm" onclick="forceWeeklySettlement(true, { isManual: true })">手動測試週榜結算發獎</button>
         <button class="btn btn-danger btn-sm" onclick="confirmClearAllUsers()">清空全部使用者</button>
       </div>
     </div>
@@ -2120,23 +2120,30 @@ function safeRemoveItem(k) {
   try { window.localStorage.removeItem(k); } catch (e) {}
 }
 
-// ==================== 7. 台北時間週期計算（每週日 23:59 結算） ====================
-function getTaipeiNowMs(dateObj = new Date()) {
-  const utcMs = dateObj.getTime() + (dateObj.getTimezoneOffset() * 60000);
-  return utcMs + 8 * 3600000;
+// ==================== 7. 台北時間週期計算（純 UTC+8，對齊 Firebase 伺服器時間，每週日 23:59 結算） ====================
+const PRESERVE_UNTIL_WEEK_KEY = '2026-W1221'; // 保留 12/21 本週（含先前累積）直到 12/28 00:00 歸零
+let _serverTimeOffsetMs = 0;
+let _lastCheckedWeekKey = '';
+let _isCheckingWeeklyReset = false;
+
+function getServerNowMs() {
+  return Date.now() + _serverTimeOffsetMs;
+}
+
+function getTaipeiNowMs(dateObj = new Date(getServerNowMs())) {
+  return dateObj.getTime() + 8 * 3600000;
 }
 
 function isShopAndBadgeEnabledNow() {
   // Enabled starting Taipei time 2026-12-21 00:00:00 (UTC+8)
   const releaseTaipeiUtcMs = Date.UTC(2026, 11, 21, 0, 0, 0) - 8 * 3600000;
-  return Date.now() >= releaseTaipeiUtcMs;
+  return getServerNowMs() >= releaseTaipeiUtcMs;
 }
 
-function getTaipeiWeekKey(dateObj = new Date()) {
+function getTaipeiWeekKey(dateObj = new Date(getServerNowMs())) {
   const tpe = new Date(getTaipeiNowMs(dateObj));
-  const dayFromMon = (tpe.getDay() + 6) % 7;
-  const monday = new Date(tpe);
-  monday.setDate(tpe.getDate() - dayFromMon);
+  const dayFromMon = (tpe.getUTCDay() + 6) % 7; // Mon=0 ... Sun=6（台北時間）
+  const monday = new Date(tpe.getTime() - dayFromMon * 86400000);
   const y = monday.getUTCFullYear();
   const m = String(monday.getUTCMonth() + 1).padStart(2, '0');
   const d = String(monday.getUTCDate()).padStart(2, '0');
@@ -2153,7 +2160,7 @@ let _interferenceUsedInMatch = false;
 let _freezeUntilMs = 0;
 let _handledAttackIds = new Set();
 
-function getTaipeiDayKey(dateObj = new Date()) {
+function getTaipeiDayKey(dateObj = new Date(getServerNowMs())) {
   const tpe = new Date(getTaipeiNowMs(dateObj));
   const y = tpe.getUTCFullYear();
   const m = String(tpe.getUTCMonth() + 1).padStart(2, '0');
@@ -2256,26 +2263,57 @@ let gameState = {
   rivalTimerId: null
 };
 
+function isUserInCurrentWeeklyWindow(u, currentWeek = getTaipeiWeekKey()) {
+  if (!u) return false;
+  if (currentWeek <= PRESERVE_UNTIL_WEEK_KEY) {
+    return !u.weekKey || u.weekKey <= PRESERVE_UNTIL_WEEK_KEY;
+  }
+  return u.weekKey === currentWeek;
+}
+
+function getEffectiveWeeklyScores(u, currentWeek = getTaipeiWeekKey()) {
+  if (isUserInCurrentWeeklyWindow(u, currentWeek) && u.weeklyScores) {
+    return {
+      grade1: Number(u.weeklyScores.grade1 || 0),
+      grade2: Number(u.weeklyScores.grade2 || 0),
+      grade3: Number(u.weeklyScores.grade3 || 0),
+      vocab2000: Number(u.weeklyScores.vocab2000 || 0)
+    };
+  }
+  return { grade1: 0, grade2: 0, grade3: 0, vocab2000: 0 };
+}
+
+function getEffectiveWeeklyCorrect(u, currentWeek = getTaipeiWeekKey()) {
+  if (isUserInCurrentWeeklyWindow(u, currentWeek) && u.weeklyCorrect) {
+    return {
+      grade1: Number(u.weeklyCorrect.grade1 || 0),
+      grade2: Number(u.weeklyCorrect.grade2 || 0),
+      grade3: Number(u.weeklyCorrect.grade3 || 0),
+      vocab2000: Number(u.weeklyCorrect.vocab2000 || 0)
+    };
+  }
+  return { grade1: 0, grade2: 0, grade3: 0, vocab2000: 0 };
+}
+
 function normalizeUserRecord(raw) {
   if (!raw) return null;
   const account = String(raw.account || raw.name || '').trim();
   const nickname = String(raw.nickname || raw.name || account).trim();
   const currentWeek = getTaipeiWeekKey();
-  const userWeek = raw.weekKey || currentWeek;
-  const fallbackScores = raw.scores || { grade1: 0, grade2: 0, grade3: 0, vocab2000: 0 };
-  const wScores = (userWeek === currentWeek && raw.weeklyScores) ? raw.weeklyScores : {
-    grade1: Number(raw.weeklyScores?.grade1 || fallbackScores.grade1 || 0),
-    grade2: Number(raw.weeklyScores?.grade2 || fallbackScores.grade2 || 0),
-    grade3: Number(raw.weeklyScores?.grade3 || fallbackScores.grade3 || 0),
-    vocab2000: Number(raw.weeklyScores?.vocab2000 || fallbackScores.vocab2000 || 0)
-  };
-  const wCorrect = (userWeek === currentWeek && raw.weeklyCorrect) ? raw.weeklyCorrect : {
-    grade1: Number(raw.weeklyCorrect?.grade1 || 0),
-    grade2: Number(raw.weeklyCorrect?.grade2 || 0),
-    grade3: Number(raw.weeklyCorrect?.grade3 || 0),
-    vocab2000: Number(raw.weeklyCorrect?.vocab2000 || 0)
-  };
+  const rawWeek = String(raw.weekKey || '').trim();
+  const preservedWeek = rawWeek || (currentWeek <= PRESERVE_UNTIL_WEEK_KEY ? PRESERVE_UNTIL_WEEK_KEY : '');
   const hScores = raw.scores || { grade1: 0, grade2: 0, grade3: 0, vocab2000: 0 };
+
+  // 保留 12/21 本週分數（若舊帳號完全沒有 weeklyScores 欄位才在 12/28 前帶入 scores）；
+  // 跨週結算時保留原始 raw.weeklyScores 與 raw.weekKey，交由週結算發獎後統一歸零。
+  const hasWeeklyScores = Boolean(raw.weeklyScores && typeof raw.weeklyScores === 'object');
+  const wScores = hasWeeklyScores
+    ? raw.weeklyScores
+    : (currentWeek <= PRESERVE_UNTIL_WEEK_KEY ? hScores : { grade1: 0, grade2: 0, grade3: 0, vocab2000: 0 });
+  const wCorrect = (raw.weeklyCorrect && typeof raw.weeklyCorrect === 'object')
+    ? raw.weeklyCorrect
+    : { grade1: 0, grade2: 0, grade3: 0, vocab2000: 0 };
+
   const g1 = Number(hScores.grade1 || 0);
   const g2 = Number(hScores.grade2 || 0);
   const g3 = Number(hScores.grade3 || 0);
@@ -2288,7 +2326,7 @@ function normalizeUserRecord(raw) {
     nickname,
     name: account,
     pin: String(raw.pin || ''),
-    weekKey: currentWeek,
+    weekKey: preservedWeek,
     weeklyScores: {
       grade1: Number(wScores.grade1 || 0),
       grade2: Number(wScores.grade2 || 0),
@@ -2332,6 +2370,14 @@ function initFirebaseCloud() {
     if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
     firebaseDb = firebase.database();
 
+    firebaseDb.ref('.info/serverTimeOffset').on('value', (snap) => {
+      _serverTimeOffsetMs = Number(snap.val() || 0);
+      updateLbWeekLabel();
+      if (isCloudReady && getTaipeiWeekKey() !== _lastCheckedWeekKey) {
+        checkWeeklyResetAndRewards(false);
+      }
+    });
+
     firebaseDb.ref('.info/connected').on('value', (snap) => {
       const connected = Boolean(snap.val());
       isCloudReady = connected;
@@ -2339,10 +2385,13 @@ function initFirebaseCloud() {
         badge.className = connected ? 'cloud-badge connected' : 'cloud-badge local';
         badge.textContent = connected ? '● 雲端即時連線中' : '● 雲端連線中斷（本機備援）';
       }
-      if (connected && currentUser) {
-        registerDisconnectCleanup(currentUser.account);
-        sendPresenceHeartbeat();
-        listenForInvites();
+      if (connected) {
+        checkWeeklyResetAndRewards(false);
+        if (currentUser) {
+          registerDisconnectCleanup(currentUser.account);
+          sendPresenceHeartbeat();
+          listenForInvites();
+        }
       }
     });
 
@@ -2385,70 +2434,245 @@ function initFirebaseCloud() {
         }
       }
     });
-    checkWeeklyResetAndRewards();
   } catch (err) {
     isCloudReady = false;
   }
 }
 
-function checkWeeklyResetAndRewards() {
-  const currentWeek = getTaipeiWeekKey();
-  const lastSettled = safeGetItem(META_WEEK_KEY);
-  if (lastSettled && lastSettled !== currentWeek) {
-    forceWeeklySettlement(false);
-  }
-  safeSetItem(META_WEEK_KEY, currentWeek);
+function updateLbWeekLabel(weekKey = getTaipeiWeekKey()) {
   const label = document.getElementById('lbWeekLabel');
-  if (label) label.textContent = `本週週期：${currentWeek}（台北時間）`;
+  if (label) {
+    label.textContent = weekKey <= PRESERVE_UNTIL_WEEK_KEY
+      ? `本週週期：${weekKey}（台北時間，將於 12/28 00:00 歸零）`
+      : `本週週期：${weekKey}（台北時間）`;
+  }
 }
 
-async function forceWeeklySettlement(showMsg = true) {
-  const allUsers = getUsers().map(normalizeUserRecord);
+async function checkWeeklyResetAndRewards(forceCheck = false) {
+  if (_isCheckingWeeklyReset) return;
+  const currentWeek = getTaipeiWeekKey();
+  updateLbWeekLabel(currentWeek);
+
+  if (!forceCheck && _lastCheckedWeekKey === currentWeek) return;
+  _isCheckingWeeklyReset = true;
+  try {
+    if (firebaseDb && isCloudReady) {
+      const lockRef = firebaseDb.ref('meta/lastSettledWeek');
+      let prevLockVal = null;
+      let txRes;
+      try {
+        txRes = await lockRef.transaction((val) => {
+          if (val && String(val) >= currentWeek) return; // 已由其他裝置結算或鎖定於當週／更新週
+          prevLockVal = val ? String(val) : null;
+          if (!val && currentWeek <= PRESERVE_UNTIL_WEEK_KEY) {
+            return PRESERVE_UNTIL_WEEK_KEY; // 首次上線：保留 12/21 本週分數至 12/28 00:00
+          }
+          return currentWeek;
+        });
+      } catch (err) {
+        console.warn('雲端週榜結算鎖定失敗（請確認 Firebase Rules 已開放 meta 節點讀寫）：', err);
+        return;
+      }
+
+      _lastCheckedWeekKey = currentWeek;
+      if (txRes && txRes.committed) {
+        const claimedWeek = String(txRes.snapshot.val() || '');
+        if (claimedWeek === currentWeek && currentWeek > PRESERVE_UNTIL_WEEK_KEY) {
+          const ok = await forceWeeklySettlement(false, {
+            isManual: false,
+            targetWeek: currentWeek,
+            alreadyClaimed: true
+          });
+          if (!ok) {
+            _lastCheckedWeekKey = '';
+            try {
+              await lockRef.transaction((val) => (val === currentWeek ? prevLockVal : undefined));
+            } catch (e) {}
+            return;
+          }
+        }
+      }
+      safeSetItem(META_WEEK_KEY, currentWeek);
+    } else if (!firebaseDb) {
+      // 純本機備援模式（未設定 Firebase 時）
+      const lastSettled = safeGetItem(META_WEEK_KEY);
+      if (!lastSettled && currentWeek <= PRESERVE_UNTIL_WEEK_KEY) {
+        safeSetItem(META_WEEK_KEY, PRESERVE_UNTIL_WEEK_KEY);
+        _lastCheckedWeekKey = currentWeek;
+        return;
+      }
+      if (lastSettled && lastSettled < currentWeek && currentWeek > PRESERVE_UNTIL_WEEK_KEY) {
+        await forceWeeklySettlement(false, {
+          isManual: false,
+          targetWeek: currentWeek,
+          alreadyClaimed: true
+        });
+      }
+      safeSetItem(META_WEEK_KEY, currentWeek);
+      _lastCheckedWeekKey = currentWeek;
+    }
+  } finally {
+    _isCheckingWeeklyReset = false;
+  }
+}
+
+async function forceWeeklySettlement(showMsg = true, opts = {}) {
+  const isManual = Boolean(opts.isManual);
+  const targetWeek = opts.targetWeek || getTaipeiWeekKey();
+
+  if (isManual) {
+    const okConfirm = confirm(`確定要立刻結算「${targetWeek}」週榜嗎？\n系統將先發放各區前 5 名隨機獎勵，再將本週週榜積分歸零（歷史積分與可用積分保留）。`);
+    if (!okConfirm) return false;
+  }
+
+  let rawUsersMap = null;
+  if (firebaseDb && isCloudReady) {
+    try {
+      const snap = await firebaseDb.ref('users').once('value');
+      rawUsersMap = snap.val() || {};
+    } catch (err) {
+      console.warn('讀取雲端使用者名單進行週結算失敗：', err);
+      if (showMsg) showToast('讀取雲端資料失敗，週榜結算未執行');
+      return false;
+    }
+  }
+
+  const allUsers = rawUsersMap
+    ? Object.values(rawUsersMap).map(normalizeUserRecord).filter(Boolean)
+    : getUsers().map(normalizeUserRecord).filter(Boolean);
+
   if (allUsers.length === 0) {
     if (showMsg) showToast('目前沒有可結算的勇者資料');
-    return;
+    return true;
   }
+
   const rewardPools = [
     [{ type: 'pts', val: 1500, label: '+1,500 積分' }, { type: 'item', id: 'sword', label: '龍魂聖劍 x1' }, { type: 'item', id: 'banner', label: '雙倍戰旗 x1' }],
     [{ type: 'pts', val: 1000, label: '+1,000 積分' }, { type: 'item', id: 'shield', label: '勇者護盾 x1' }, { type: 'item', id: 'hourglass', label: '時光沙漏 x1' }],
     [{ type: 'pts', val: 600, label: '+600 積分' }, { type: 'item', id: 'lens', label: '破魔透鏡 x1' }, { type: 'item', id: 'hourglass', label: '時光沙漏 x1' }]
   ];
+
+  // 自動結算僅納入尚未進入 targetWeek 的舊週期帳號，避免誤洗新週分數或重複發獎
+  const candidates = isManual
+    ? allUsers
+    : allUsers.filter(u => !u.weekKey || u.weekKey < targetWeek);
+
+  const rewardByAccount = {};
   let winnersCount = 0;
-  const currentWeek = getTaipeiWeekKey();
 
   for (const cat of ['grade1', 'grade2', 'grade3', 'vocab2000']) {
-    const ranked = allUsers
-      .filter(u => (u.weeklyScores[cat] || 0) > 0)
-      .sort((a, b) => (b.weeklyScores[cat] || 0) - (a.weeklyScores[cat] || 0))
+    const ranked = candidates
+      .filter(u => Number((u.weeklyScores && u.weeklyScores[cat]) || 0) > 0)
+      .sort((a, b) => Number(b.weeklyScores[cat] || 0) - Number(a.weeklyScores[cat] || 0))
       .slice(0, 5);
     ranked.forEach((u, idx) => {
       const pool = idx === 0 ? rewardPools[0] : (idx <= 2 ? rewardPools[1] : rewardPools[2]);
       const reward = pool[Math.floor(Math.random() * pool.length)];
+      if (!rewardByAccount[u.account]) rewardByAccount[u.account] = { pts: 0, items: {} };
       if (reward.type === 'pts') {
-        u.availablePoints = (u.availablePoints || 0) + reward.val;
-        u.lifetimeScore = (u.lifetimeScore || 0) + reward.val;
+        rewardByAccount[u.account].pts += reward.val;
       } else {
-        u.inventory[reward.id] = (u.inventory[reward.id] || 0) + 1;
+        rewardByAccount[u.account].items[reward.id] = (rewardByAccount[u.account].items[reward.id] || 0) + 1;
       }
       winnersCount += 1;
     });
   }
 
-  // Reset weekly leaderboard scores & counts while preserving ALL historical scores/stats in admin!
-  allUsers.forEach(u => {
-    u.weekKey = currentWeek;
-    u.weeklyScores = { grade1: 0, grade2: 0, grade3: 0, vocab2000: 0 };
-    u.weeklyCorrect = { grade1: 0, grade2: 0, grade3: 0, vocab2000: 0 };
-  });
-  saveUsers(allUsers);
   if (firebaseDb && isCloudReady) {
-    for (const u of allUsers) await cloudSaveUser(u);
+    // 採分批 per-user transaction 更新，避免覆蓋進行中的頭像／暱稱／商店操作，並防止重複發獎
+    const batchSize = 10;
+    const updatedUsers = [];
+    try {
+      for (let i = 0; i < allUsers.length; i += batchSize) {
+        const chunk = allUsers.slice(i, i + batchSize);
+        await Promise.all(chunk.map(async (u) => {
+          const ref = firebaseDb.ref('users/' + getSafeDbKey(u.account));
+          const res = await ref.transaction((latest) => {
+            if (!latest) return latest;
+            if (!isManual && latest.weekKey && String(latest.weekKey) >= targetWeek) {
+              return; // abort: 此帳號已經在新週期內，不再歸零也不重複發獎
+            }
+            const next = { ...latest };
+            const bonus = rewardByAccount[u.account];
+            if (bonus) {
+              if (bonus.pts > 0) {
+                const hs = latest.scores || {};
+                const sumScores = Number(hs.grade1 || 0) + Number(hs.grade2 || 0) + Number(hs.grade3 || 0) + Number(hs.vocab2000 || 0);
+                const baseLife = Math.max(Number(latest.lifetimeScore || latest.score || 0), sumScores);
+                const baseAvail = typeof latest.availablePoints === 'number' ? latest.availablePoints : baseLife;
+                next.availablePoints = baseAvail + bonus.pts;
+                next.score = next.availablePoints;
+                next.lifetimeScore = baseLife + bonus.pts;
+              }
+              if (bonus.items && Object.keys(bonus.items).length > 0) {
+                next.inventory = { hourglass: 0, lens: 0, shield: 0, banner: 0, sword: 0, sage: 0, ...(latest.inventory || {}) };
+                for (const [itemId, qty] of Object.entries(bonus.items)) {
+                  next.inventory[itemId] = Number(next.inventory[itemId] || 0) + qty;
+                }
+              }
+            }
+            next.weekKey = targetWeek;
+            next.weeklyScores = { grade1: 0, grade2: 0, grade3: 0, vocab2000: 0 };
+            next.weeklyCorrect = { grade1: 0, grade2: 0, grade3: 0, vocab2000: 0 };
+            return next;
+          });
+          if (res && res.snapshot && res.snapshot.val()) {
+            updatedUsers.push(normalizeUserRecord(res.snapshot.val()));
+          } else {
+            updatedUsers.push(u);
+          }
+        }));
+      }
+
+      if (isManual) {
+        try {
+          await firebaseDb.ref('meta/lastSettledWeek').set(targetWeek);
+        } catch (err) {
+          console.warn('更新 meta/lastSettledWeek 失敗（請確認 Firebase Rules 已開放 meta）：', err);
+        }
+      }
+      if (updatedUsers.length > 0) saveUsers(updatedUsers);
+      safeSetItem(META_WEEK_KEY, targetWeek);
+      if (currentUser) {
+        const me = updatedUsers.find(u => u.account === currentUser.account);
+        if (me) { currentUser = me; updateHeaderUser(); renderLobbyEquipBar(); }
+      }
+    } catch (err) {
+      console.warn('週榜結算寫入失敗：', err);
+      if (showMsg) showToast('週榜結算寫入雲端時發生錯誤');
+      return false;
+    }
+  } else {
+    allUsers.forEach(u => {
+      const bonus = rewardByAccount[u.account];
+      if (bonus) {
+        if (bonus.pts > 0) {
+          u.availablePoints = (u.availablePoints || 0) + bonus.pts;
+          u.score = u.availablePoints;
+          u.lifetimeScore = (u.lifetimeScore || 0) + bonus.pts;
+        }
+        if (bonus.items) {
+          u.inventory = { hourglass: 0, lens: 0, shield: 0, banner: 0, sword: 0, sage: 0, ...(u.inventory || {}) };
+          for (const [itemId, qty] of Object.entries(bonus.items)) {
+            u.inventory[itemId] = Number(u.inventory[itemId] || 0) + qty;
+          }
+        }
+      }
+      u.weekKey = targetWeek;
+      u.weeklyScores = { grade1: 0, grade2: 0, grade3: 0, vocab2000: 0 };
+      u.weeklyCorrect = { grade1: 0, grade2: 0, grade3: 0, vocab2000: 0 };
+    });
+    saveUsers(allUsers);
+    safeSetItem(META_WEEK_KEY, targetWeek);
+    if (currentUser) {
+      const me = allUsers.find(u => u.account === currentUser.account);
+      if (me) { currentUser = me; updateHeaderUser(); renderLobbyEquipBar(); }
+    }
   }
-  if (currentUser) {
-    const me = allUsers.find(u => u.account === currentUser.account);
-    if (me) { currentUser = me; updateHeaderUser(); renderLobbyEquipBar(); }
-  }
+
+  updateLbWeekLabel(targetWeek);
   if (showMsg) showToast(`已完成週榜結算（共發放 ${winnersCount} 份前五名隨機獎勵，週榜已歸零，歷史數據完整保留）`);
+  return true;
 }
 
 function getSafeDbKey(account) {
@@ -2681,6 +2905,9 @@ function spawnFloatingFx(text) {
 function startHeartbeatLoop() {
   heartbeatTimer = setInterval(() => {
     tickDailyLoginLimit();
+    if (getTaipeiWeekKey() !== _lastCheckedWeekKey) {
+      checkWeeklyResetAndRewards(false);
+    }
     if (currentUser) sendPresenceHeartbeat();
     refreshLobbyOnlineCount();
   }, 4000);
@@ -3968,11 +4195,18 @@ async function finishGame(isWin) {
   let weekCatAfter = gameState.score;
 
   if (currentUser) {
+    if (getTaipeiWeekKey() !== _lastCheckedWeekKey) {
+      await checkWeeklyResetAndRewards(false);
+    }
+    const currentWeek = getTaipeiWeekKey();
     let u = normalizeUserRecord(currentUser);
     if (firebaseDb && isCloudReady) {
       const remote = await cloudFetchSingleUser(currentUser.account);
       if (remote) u = normalizeUserRecord(remote);
     }
+    u.weeklyScores = getEffectiveWeeklyScores(u, currentWeek);
+    u.weeklyCorrect = getEffectiveWeeklyCorrect(u, currentWeek);
+    u.weekKey = currentWeek;
     u.weeklyScores[catKey] = (u.weeklyScores[catKey] || 0) + gameState.score;
     u.weeklyCorrect[catKey] = (u.weeklyCorrect[catKey] || 0) + gameState.correctCount;
     u.scores[catKey] = (u.scores[catKey] || 0) + gameState.score;
@@ -4051,6 +4285,7 @@ function speakText(text, btnEl = null) {
 
 // ==================== 21. 週榜（積分與累積答對題數，移除最高連擊，無人顯示空白） ====================
 function openLeaderboard() {
+  checkWeeklyResetAndRewards(false);
   switchLeaderboardTab(selectedGrade || 'grade1');
   openModal('modalLeaderboard');
 }
@@ -4061,11 +4296,18 @@ function switchLeaderboardTab(catKey) {
   renderLeaderboardTable();
 }
 function renderLeaderboardTable() {
+  const currentWeek = getTaipeiWeekKey();
+  updateLbWeekLabel(currentWeek);
   const catKey = selectedLeaderboardCat;
   const users = [...getUsers()]
     .map(normalizeUserRecord)
-    .filter(u => (u.weeklyScores[catKey] || 0) > 0)
-    .sort((a, b) => (b.weeklyScores[catKey] || 0) - (a.weeklyScores[catKey] || 0));
+    .map(u => ({
+      ...u,
+      _effScores: getEffectiveWeeklyScores(u, currentWeek),
+      _effCorrect: getEffectiveWeeklyCorrect(u, currentWeek)
+    }))
+    .filter(u => (u._effScores[catKey] || 0) > 0)
+    .sort((a, b) => (b._effScores[catKey] || 0) - (a._effScores[catKey] || 0));
 
   const tbody = document.getElementById('leaderboardBody');
   if (users.length === 0) { tbody.innerHTML = ''; return; }
@@ -4078,8 +4320,8 @@ function renderLeaderboardTable() {
         <td><strong>${rankLabel}</strong></td>
         <td><strong>${escapeHtml(u.nickname)}</strong></td>
         <td>${statusHtml}</td>
-        <td style="color:var(--primary);font-weight:900;">${u.weeklyScores[catKey] || 0}</td>
-        <td style="font-weight:800;color:#334155;">${u.weeklyCorrect[catKey] || 0} 題</td>
+        <td style="color:var(--primary);font-weight:900;">${u._effScores[catKey] || 0}</td>
+        <td style="font-weight:800;color:#334155;">${u._effCorrect[catKey] || 0} 題</td>
       </tr>
     `;
   }).join('');
@@ -4103,7 +4345,7 @@ function renderAdminUsers() {
   const filtered = kw ? all.filter(u => u.account.toLowerCase().includes(kw) || u.nickname.toLowerCase().includes(kw)) : all;
   document.getElementById('adminUserCount').textContent = `共 ${filtered.length} 位`;
   document.getElementById('adminUsersBody').innerHTML = filtered.map(u => {
-    const ws = u.weeklyScores;
+    const ws = getEffectiveWeeklyScores(u);
     return `
       <tr>
         <td><code>${escapeHtml(u.account)}</code></td>
